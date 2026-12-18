@@ -2973,7 +2973,7 @@ alter table public.recibos_ocorrencias
   check (not reposicao_atendida or reposicao_solicitada);
 
 -- Pelo caminho comum (tabela), o cliente não grava autoria/data da reposição:
--- o gatilho de guarda preserva esses campos fora da função acima.
+-- o gatilho de guarda preserva esses campos fora de marcar_reposicao (abaixo).
 create or replace function public.trg_ocorrencia_reposicao_guard()
 returns trigger language plpgsql as $org$
 begin
