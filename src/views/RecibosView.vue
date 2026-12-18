@@ -287,7 +287,10 @@ async function gerarConsolidado() {
     doc.save(filename);
     consolidando.value = false;
   } catch (e) {
-    erroConsolidar.value = e instanceof Error ? e.message : "Falha ao gerar o PDF consolidado.";
+    const msg = e instanceof Error ? e.message : "";
+    erroConsolidar.value = /backend call failure|failed to fetch|timeout/i.test(msg)
+      ? "O servidor não respondeu a tempo. Aguarde alguns segundos e clique em Gerar PDF de novo."
+      : msg || "Falha ao gerar o PDF consolidado.";
   } finally {
     gerandoPdf.value = false;
   }
