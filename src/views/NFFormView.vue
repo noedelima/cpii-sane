@@ -11,6 +11,7 @@ import { detectarFormato } from "@/lib/arquivos";
 import { carregarLogo } from "@/lib/pdf-ateste";
 import { montarPdfNFLancamento } from "@/lib/pdf-nf-lancamento";
 import { getCabecalho } from "@/lib/config";
+import { gruposParaNF } from "@/lib/grupos";
 import type {
   Fornecedor,
   Grupo,
@@ -122,6 +123,8 @@ const gruposSelObjs = computed(() =>
   gruposSel.value.map((id) => grupos.value.find((g) => g.id === id)).filter(Boolean) as Grupo[]
 );
 const grupoPrincipal = computed(() => gruposSelObjs.value[0] ?? null);
+// so grupos ativos; um encerrado aparece apenas se ja estiver nesta NF
+const gruposOfertados = computed(() => gruposParaNF(grupos.value, gruposSel.value));
 const fornecedorAtual = computed(
   () => fornecedores.value.find((f) => f.id === grupoPrincipal.value?.fornecedor_id) ?? null
 );
@@ -1034,15 +1037,16 @@ onMounted(async () => {
           </p>
           <div class="flex flex-wrap gap-2">
             <button
-              v-for="g in grupos"
+              v-for="g in gruposOfertados"
               :key="g.id"
               type="button"
+              :title="g.status === 'encerrado' ? 'Grupo encerrado — mantido porque já está nesta NF' : undefined"
               class="rounded-full border px-3 py-1 text-sm transition-colors"
               :class="gruposSel.includes(g.id)
                 ? 'bg-cpii-600 text-white border-cpii-600'
                 : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:border-cpii-500'"
               @click="toggleGrupo(g.id)"
-            >{{ g.nome }}</button>
+            >{{ g.nome }}<span v-if="g.status === 'encerrado'" class="ml-1 text-xs opacity-75">(encerrado)</span></button>
           </div>
           <p v-if="grupoPrincipal" class="text-xs text-slate-500 dark:text-slate-400 mt-2">
             Grupo principal: <strong>{{ grupoPrincipal.nome }}</strong>

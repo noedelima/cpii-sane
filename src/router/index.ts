@@ -146,6 +146,12 @@ const routes: RouteRecordRaw[] = [
     meta: { roles: ["sane"] },
   },
   {
+    path: "/ferias",
+    name: "ferias",
+    component: () => import("@/views/FeriasView.vue"),
+    meta: { roles: ["campus", "sane"] },
+  },
+  {
     path: "/ajuda",
     name: "ajuda",
     component: () => import("@/views/AjudaView.vue"),

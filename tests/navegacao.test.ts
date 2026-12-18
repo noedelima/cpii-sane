@@ -44,6 +44,11 @@ describe("navegacaoPara", () => {
     const r = rotas("outros");
     expect(r).toContain("/dashboard");
     expect(r).not.toContain("/consumo");
+    expect(r).not.toContain("/ferias");
+  });
+
+  it("ferias e da equipe: campus, sane e admin", () => {
+    for (const p of ["campus", "sane", "admin"] as const) expect(rotas(p)).toContain("/ferias");
   });
 
   it("papel nulo nao quebra a navegacao", () => {

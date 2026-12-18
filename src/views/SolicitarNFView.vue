@@ -621,8 +621,15 @@ onMounted(async () => {
       </p>
 
       <div>
-        <label class="label">Observações (entram no PDF)</label>
-        <input v-model="observacoes" type="text" class="input" />
+        <label class="label" for="solic-obs">Observações (entram no PDF)</label>
+        <textarea
+          id="solic-obs"
+          v-model="observacoes"
+          rows="4"
+          maxlength="2000"
+          class="input min-h-[6rem] resize-y leading-relaxed"
+          placeholder="Use Enter para separar observações sobre pontos diferentes."
+        ></textarea>
       </div>
 
       <div class="flex justify-end">

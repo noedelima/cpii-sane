@@ -5,6 +5,9 @@ import { supabase } from "@/lib/supabase";
 import { buscarTudo } from "@/lib/consulta";
 import { useAuthStore } from "@/stores/auth";
 import { fmtDate, fmtMoney } from "@/lib/format";
+import { carregarLogo } from "@/lib/pdf-ateste";
+import { getCabecalho } from "@/lib/config";
+import { montarPdfReposicaoPendente } from "@/lib/pdf-reposicao-pendente";
 
 interface Ocorrencia {
   id: number;
@@ -12,6 +15,7 @@ interface Ocorrencia {
   recibo_numero: string;
   data_recebimento: string;
   campus: string;
+  grupo_id: number;
   grupo: string | null;
   fornecedor_id: number | null;
   fornecedor: string | null;
@@ -28,6 +32,12 @@ interface Ocorrencia {
   data_notificacao: string | null;
   referencia: string | null;
   created_by_nome: string | null;
+  reposicao_solicitada: boolean;
+  reposicao_solicitada_em: string | null;
+  reposicao_solicitada_por: string | null;
+  reposicao_atendida: boolean;
+  reposicao_atendida_em: string | null;
+  reposicao_atendida_por: string | null;
   _saving?: boolean;
 }
 
@@ -42,6 +52,9 @@ const ate = ref("");
 const fornecedorFiltro = ref<number | "">("");
 const tipoFiltro = ref<string>("");
 const situacaoFiltro = ref<string>("");
+const grupoFiltro = ref<number | "">("");
+// "" | "pendente" (solicitada e nao atendida) | "atendida" | "nao_solicitada"
+const reposicaoFiltro = ref<string>("");
 const busca = ref("");
 const agruparPor = ref<"fornecedor" | "item">("fornecedor");
 
@@ -70,6 +83,7 @@ async function load() {
       recibo_numero: String(x.recibo_numero ?? ""),
       data_recebimento: String(x.data_recebimento ?? ""),
       campus: String(x.campus ?? ""),
+      grupo_id: num(x.grupo_id),
       grupo: (x.grupo as string | null) ?? null,
       fornecedor_id: x.fornecedor_id == null ? null : num(x.fornecedor_id),
       fornecedor: (x.fornecedor as string | null) ?? null,
@@ -86,6 +100,12 @@ async function load() {
       data_notificacao: (x.data_notificacao as string | null) ?? null,
       referencia: (x.referencia as string | null) ?? null,
       created_by_nome: (x.created_by_nome as string | null) ?? null,
+      reposicao_solicitada: x.reposicao_solicitada === true,
+      reposicao_solicitada_em: (x.reposicao_solicitada_em as string | null) ?? null,
+      reposicao_solicitada_por: (x.reposicao_solicitada_por as string | null) ?? null,
+      reposicao_atendida: x.reposicao_atendida === true,
+      reposicao_atendida_em: (x.reposicao_atendida_em as string | null) ?? null,
+      reposicao_atendida_por: (x.reposicao_atendida_por as string | null) ?? null,
     }));
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -105,6 +125,16 @@ const fornecedores = computed(() => {
   return [...m.entries()].map(([id, nome]) => ({ id, nome })).sort((a, b) => a.nome.localeCompare(b.nome));
 });
 
+const gruposLista = computed(() => {
+  const m = new Map<number, string>();
+  for (const l of linhas.value) {
+    m.set(l.grupo_id, `Grupo ${l.grupo ?? "—"}${l.fornecedor ? " · " + l.fornecedor : ""}`);
+  }
+  return [...m.entries()].map(([id, nome]) => ({ id, nome })).sort((a, b) => a.nome.localeCompare(b.nome));
+});
+
+const reposicaoPendente = (l: Ocorrencia) => l.reposicao_solicitada && !l.reposicao_atendida;
+
 const filtradas = computed(() => {
   const t = busca.value.trim().toLowerCase();
   return linhas.value.filter((l) => {
@@ -113,6 +143,10 @@ const filtradas = computed(() => {
     if (fornecedorFiltro.value !== "" && l.fornecedor_id !== fornecedorFiltro.value) return false;
     if (tipoFiltro.value && l.tipo !== tipoFiltro.value) return false;
     if (situacaoFiltro.value && l.situacao !== situacaoFiltro.value) return false;
+    if (grupoFiltro.value !== "" && l.grupo_id !== grupoFiltro.value) return false;
+    if (reposicaoFiltro.value === "pendente" && !reposicaoPendente(l)) return false;
+    if (reposicaoFiltro.value === "atendida" && !l.reposicao_atendida) return false;
+    if (reposicaoFiltro.value === "nao_solicitada" && l.reposicao_solicitada) return false;
     if (t && !l.item.toLowerCase().includes(t) && !(l.codigo_catmat ?? "").includes(t)) return false;
     return true;
   });
@@ -123,13 +157,15 @@ const totais = computed(() => {
   let devolvido = 0;
   let valor = 0;
   let pendentes = 0;
+  let repoPendentes = 0;
   for (const l of filtradas.value) {
+    if (reposicaoPendente(l)) repoPendentes++;
     if (l.tipo === "nao_entregue") naoEntregue++;
     else devolvido++;
     valor += l.valor_estimado;
     if (l.situacao === "registrada") pendentes++;
   }
-  return { total: filtradas.value.length, naoEntregue, devolvido, valor, pendentes };
+  return { total: filtradas.value.length, naoEntregue, devolvido, valor, pendentes, repoPendentes };
 });
 
 interface Agrupado {
@@ -201,7 +237,7 @@ const situacaoClasse: Record<string, string> = {
 
 function exportarCsv() {
   const linhasCsv = [
-    ["Data", "Recibo", "Campus", "Grupo", "Fornecedor", "CatMat", "Item", "Un.", "Ocorrência", "Quantidade", "Valor estimado", "Observação", "Situação", "Notificado em", "Referência"],
+    ["Data", "Recibo", "Campus", "Grupo", "Fornecedor", "CatMat", "Item", "Un.", "Ocorrência", "Quantidade", "Valor estimado", "Observação", "Situação", "Notificado em", "Referência", "Reposição solicitada", "Solicitada em", "Reposição atendida", "Atendida em"],
     ...filtradas.value.map((l) => [
       l.data_recebimento,
       l.recibo_numero,
@@ -218,6 +254,10 @@ function exportarCsv() {
       l.situacao,
       l.data_notificacao ?? "",
       l.referencia ?? "",
+      l.reposicao_solicitada ? "sim" : "não",
+      l.reposicao_solicitada_em ? l.reposicao_solicitada_em.slice(0, 10) : "",
+      l.reposicao_atendida ? "sim" : "não",
+      l.reposicao_atendida_em ? l.reposicao_atendida_em.slice(0, 10) : "",
     ]),
   ];
   const csv = linhasCsv
@@ -237,7 +277,36 @@ function limparFiltros() {
   fornecedorFiltro.value = "";
   tipoFiltro.value = "";
   situacaoFiltro.value = "";
+  grupoFiltro.value = "";
+  reposicaoFiltro.value = "";
   busca.value = "";
+}
+
+// Relatorio PAR/PAAR: so as reposicoes solicitadas e nao atendidas dentro dos
+// filtros atuais (normalmente um grupo e um periodo).
+const gerandoRelatorio = ref(false);
+async function relatorioReposicao() {
+  gerandoRelatorio.value = true;
+  try {
+    const pend = filtradas.value.filter(reposicaoPendente);
+    const partes: string[] = [];
+    if (grupoFiltro.value !== "") partes.push(gruposLista.value.find((g) => g.id === grupoFiltro.value)?.nome ?? "");
+    if (fornecedorFiltro.value !== "") partes.push("fornecedor " + (fornecedores.value.find((f) => f.id === fornecedorFiltro.value)?.nome ?? ""));
+    if (de.value || ate.value) partes.push(`recibos de ${de.value ? fmtDate(de.value) : "início"} a ${ate.value ? fmtDate(ate.value) : "hoje"}`);
+    if (tipoFiltro.value) partes.push(rotuloTipo(tipoFiltro.value).toLowerCase());
+    const { doc, filename } = montarPdfReposicaoPendente({
+      linhas: pend,
+      filtros: partes.filter(Boolean).join(" · "),
+      emitidoPor: auth.perfil?.nome ?? auth.user?.email ?? "",
+      logoDataUrl: await carregarLogo(),
+      cabecalho: await getCabecalho(),
+    });
+    doc.save(filename);
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Falha ao gerar o relatório.";
+  } finally {
+    gerandoRelatorio.value = false;
+  }
 }
 
 onMounted(load);
@@ -253,9 +322,20 @@ onMounted(load);
           por item — base para notificar a empresa e instruir relatórios de penalidade ou rescisão.
         </p>
       </div>
-      <button v-if="filtradas.length" class="btn-secondary shrink-0" @click="exportarCsv">
-        Exportar CSV
-      </button>
+      <div class="flex flex-wrap gap-2 shrink-0">
+        <button
+          v-if="auth.isSane"
+          class="btn-primary"
+          :disabled="gerandoRelatorio || !totais.repoPendentes"
+          :title="totais.repoPendentes ? 'Reposições solicitadas e não atendidas, nos filtros atuais' : 'Nenhuma reposição pendente nos filtros atuais'"
+          @click="relatorioReposicao"
+        >
+          {{ gerandoRelatorio ? "Gerando…" : "Relatório PAR/PAAR (PDF)" }}
+        </button>
+        <button v-if="filtradas.length" class="btn-secondary" @click="exportarCsv">
+          Exportar CSV
+        </button>
+      </div>
     </div>
 
     <div v-if="error" class="rounded-md bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 p-3 text-sm text-red-700 dark:text-red-300">
@@ -297,6 +377,22 @@ onMounted(load);
           <option value="arquivada">Arquivada</option>
         </select>
       </div>
+      <div>
+        <label class="label">Grupo</label>
+        <select v-model="grupoFiltro" class="input w-56">
+          <option value="">Todos</option>
+          <option v-for="g in gruposLista" :key="g.id" :value="g.id">{{ g.nome }}</option>
+        </select>
+      </div>
+      <div>
+        <label class="label">Reposição</label>
+        <select v-model="reposicaoFiltro" class="input w-52">
+          <option value="">Todas</option>
+          <option value="pendente">Solicitada e não atendida</option>
+          <option value="atendida">Atendida</option>
+          <option value="nao_solicitada">Não solicitada</option>
+        </select>
+      </div>
       <div class="grow max-w-xs">
         <label class="label">Item</label>
         <input v-model="busca" type="search" class="input" placeholder="Descrição ou CatMat…" />
@@ -308,7 +404,7 @@ onMounted(load);
 
     <template v-else>
       <!-- Totais -->
-      <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div class="grid grid-cols-2 lg:grid-cols-6 gap-3">
         <div class="card p-4">
           <div class="text-xs uppercase text-slate-400">Ocorrências</div>
           <div class="text-2xl font-semibold">{{ totais.total }}</div>
@@ -329,6 +425,17 @@ onMounted(load);
           <div class="text-xs uppercase text-slate-400">Ainda sem notificar</div>
           <div class="text-2xl font-semibold">{{ totais.pendentes }}</div>
         </div>
+        <button
+          type="button"
+          class="card p-4 text-left hover:ring-2 hover:ring-cpii-500/40 transition"
+          title="Filtrar reposições solicitadas e não atendidas"
+          @click="reposicaoFiltro = 'pendente'"
+        >
+          <div class="text-xs uppercase text-slate-400">Reposição pendente</div>
+          <div class="text-2xl font-semibold" :class="totais.repoPendentes ? 'text-red-600 dark:text-red-400' : ''">
+            {{ totais.repoPendentes }}
+          </div>
+        </button>
       </div>
 
       <!-- Consolidado -->
@@ -388,7 +495,7 @@ onMounted(load);
         <div v-if="!filtradas.length" class="p-6 text-center text-slate-500 dark:text-slate-400">
           Nenhuma ocorrência para os filtros atuais.
         </div>
-        <table v-else class="w-full text-sm min-w-[62rem]">
+        <table v-else class="w-full text-sm min-w-[70rem]">
           <thead class="bg-slate-50 dark:bg-slate-700/50 text-slate-600 dark:text-slate-300 uppercase text-xs">
             <tr>
               <th class="px-3 py-2 text-left">Data</th>
@@ -399,6 +506,7 @@ onMounted(load);
               <th class="px-3 py-2 text-right">Qtd</th>
               <th class="px-3 py-2 text-left">Ocorrência</th>
               <th class="px-3 py-2 text-right">Valor</th>
+              <th class="px-3 py-2 text-left">Reposição</th>
               <th class="px-3 py-2 text-left">Acompanhamento</th>
             </tr>
           </thead>
@@ -428,6 +536,19 @@ onMounted(load);
                 >{{ rotuloTipo(l.tipo) }}</span>
               </td>
               <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">{{ fmtMoney(l.valor_estimado) }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">
+                <span
+                  v-if="l.reposicao_atendida"
+                  class="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300"
+                  :title="l.reposicao_atendida_em ? `Atendida em ${new Date(l.reposicao_atendida_em).toLocaleDateString('pt-BR')}` : ''"
+                >Atendida</span>
+                <span
+                  v-else-if="l.reposicao_solicitada"
+                  class="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300"
+                  :title="l.reposicao_solicitada_em ? `Solicitada em ${new Date(l.reposicao_solicitada_em).toLocaleDateString('pt-BR')}${l.reposicao_solicitada_por ? ' por ' + l.reposicao_solicitada_por : ''}` : ''"
+                >Solicitada · pendente</span>
+                <span v-else class="text-xs text-slate-400">não solicitada</span>
+              </td>
               <td class="px-3 py-2 min-w-[16rem]">
                 <template v-if="auth.isSane">
                   <div class="flex flex-wrap items-center gap-2">
@@ -478,7 +599,8 @@ onMounted(load);
         As ocorrências são lançadas pelos campi no próprio recibo e <strong>não entram</strong> nas
         quantidades recebidas nem no consumo — são o registro da falta ou devolução. O
         <strong>valor estimado</strong> usa o preço vigente na data do recibo. O acompanhamento
-        (situação, data e referência) é preenchido pela SANE.
+        (situação, data e referência) é preenchido pela SANE; a <strong>reposição</strong> (solicitada e
+        atendida) é marcada pelo campus no recibo.
       </p>
     </template>
   </div>
