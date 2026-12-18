@@ -26,6 +26,28 @@ const PROXY_STORAGE = import.meta.env.VITE_PROXY_STORAGE === "1";
 // Se o token tiver expirado (aba aberta/ociosa por muito tempo), o PostgREST responde
 // 401 "JWT expired". Nesse caso renovamos a sessão e repetimos a requisição uma vez —
 // assim um salvamento nunca falha só porque o token venceu enquanto a tela estava aberta.
+// Falha transitória do Azure SWA/Functions (instância reiniciando logo após um
+// deploy, ou "cold start"): o SWA responde 500 "Backend call failure" ou 502/503/
+// 504 antes de a função rodar. Só leituras (GET/HEAD) são repetidas, até duas
+// vezes, com espera crescente — repetir uma escrita poderia gravar em dobro.
+const TRANSITORIO = new Set([502, 503, 504]);
+async function fetchComRetentativa(target: string, init: RequestInit): Promise<Response> {
+  const metodo = (init.method ?? "GET").toUpperCase();
+  const idempotente = metodo === "GET" || metodo === "HEAD";
+  let res = await fetch(target, init);
+  for (let tentativa = 1; idempotente && tentativa <= 2; tentativa++) {
+    let transitorio = TRANSITORIO.has(res.status);
+    if (!transitorio && res.status === 500) {
+      const corpo = await res.clone().text().catch(() => "");
+      transitorio = /backend call failure/i.test(corpo);
+    }
+    if (!transitorio) break;
+    await new Promise((r) => setTimeout(r, 400 * 3 ** (tentativa - 1)));
+    res = await fetch(target, init);
+  }
+  return res;
+}
+
 const apiFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   const u =
     typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -47,12 +69,12 @@ const apiFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<R
   const authHeader = new Headers(init?.headers).get("Authorization");
   const token = authHeader ? authHeader.replace(/^Bearer\s+/i, "") : null;
 
-  let res = await fetch(target, { ...init, headers: buildHeaders(token) });
+  let res = await fetchComRetentativa(target, { ...init, headers: buildHeaders(token) });
   if (res.status === 401) {
     const { data } = await supabase.auth.refreshSession();
     const fresh = data.session?.access_token ?? null;
     if (fresh && fresh !== token) {
-      res = await fetch(target, { ...init, headers: buildHeaders(fresh) });
+      res = await fetchComRetentativa(target, { ...init, headers: buildHeaders(fresh) });
     }
   }
   return res;
