@@ -52,3 +52,17 @@ export function avisoNumeroGrupo(conflitos: GrupoNumerado[]): string | null {
     `mas ${plural ? "esses grupos" : "esse grupo"} vai aparecer junto deste em todas as listas.`
   );
 }
+
+/**
+ * Grupos oferecidos no cadastro de NF: some o que a vigencia marcou como
+ * "encerrado" (nao recebe mais faturamento), mas mantem um encerrado que ja
+ * esteja selecionado na NF em edicao, para a nota antiga continuar legivel e
+ * editavel sem perder o vinculo.
+ */
+export function gruposParaNF<T extends { id: number; status?: string | null }>(
+  grupos: T[],
+  selecionados: number[]
+): T[] {
+  const sel = new Set(selecionados);
+  return grupos.filter((g) => g.status !== "encerrado" || sel.has(g.id));
+}

@@ -83,6 +83,8 @@ export interface RecibosParams {
   grupo?: string | number;
   status?: string;
   excluidos?: number;
+  de?: string; // data de recebimento, AAAA-MM-DD
+  ate?: string;
 }
 export interface NFParams {
   page?: number;

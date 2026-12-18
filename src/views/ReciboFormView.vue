@@ -34,7 +34,14 @@ interface OcorrenciaRow {
   unidade: string | null;
   observacoes: string | null;
   situacao: string;
+  reposicao_solicitada?: boolean;
+  reposicao_solicitada_em?: string | null;
+  reposicao_solicitada_por?: string | null;
+  reposicao_atendida?: boolean;
+  reposicao_atendida_em?: string | null;
+  reposicao_atendida_por?: string | null;
   _descricao?: string;
+  _salvandoRepo?: boolean;
 }
 
 const route = useRoute();
@@ -242,6 +249,12 @@ async function loadOcorrencias() {
     unidade: o.unidade,
     observacoes: o.observacoes,
     situacao: o.situacao,
+    reposicao_solicitada: !!o.reposicao_solicitada,
+    reposicao_solicitada_em: o.reposicao_solicitada_em ?? null,
+    reposicao_solicitada_por: o.reposicao_solicitada_por ?? null,
+    reposicao_atendida: !!o.reposicao_atendida,
+    reposicao_atendida_em: o.reposicao_atendida_em ?? null,
+    reposicao_atendida_por: o.reposicao_atendida_por ?? null,
     _descricao: o.itens?.descricao ?? "—",
   }));
 }
@@ -435,6 +448,50 @@ async function adicionarOcorrencia() {
   ocItemId.value = null;
   ocQtd.value = null;
   ocObs.value = "";
+}
+
+// Acompanhamento da reposicao: vale mesmo depois de o recibo ter NF (a
+// reposicao costuma chegar depois). Vai pela funcao marcar_reposicao, que so
+// altera estes dois campos e confere o campus no servidor.
+const podeAcompanharReposicao = computed(
+  () => auth.isSane || (auth.papel === "campus" && isCampusDono.value)
+);
+function tituloReposicao(quando: string | null | undefined, quem: string | null | undefined) {
+  return quando ? `Marcado em ${dataHora(quando)}${quem ? " por " + quem : ""}` : "";
+}
+async function marcarReposicao(idx: number, campo: "solicitada" | "atendida", valor: boolean) {
+  const o = ocorrencias.value[idx];
+  if (!o.id) return;
+  let sol = !!o.reposicao_solicitada;
+  let ate = !!o.reposicao_atendida;
+  if (campo === "solicitada") {
+    sol = valor;
+    if (!valor) ate = false; // desmarcar a solicitacao desfaz o atendimento
+  } else {
+    ate = valor;
+    if (valor) sol = true;
+  }
+  o._salvandoRepo = true;
+  error.value = null;
+  const { data, error: err } = await supabase.rpc("marcar_reposicao", {
+    p_ocorrencia_id: o.id,
+    p_solicitada: sol,
+    p_atendida: ate,
+  });
+  o._salvandoRepo = false;
+  if (err) {
+    error.value = err.message;
+    return;
+  }
+  const r = data as Partial<OcorrenciaRow> | null;
+  if (r) {
+    o.reposicao_solicitada = !!r.reposicao_solicitada;
+    o.reposicao_solicitada_em = r.reposicao_solicitada_em ?? null;
+    o.reposicao_solicitada_por = r.reposicao_solicitada_por ?? null;
+    o.reposicao_atendida = !!r.reposicao_atendida;
+    o.reposicao_atendida_em = r.reposicao_atendida_em ?? null;
+    o.reposicao_atendida_por = r.reposicao_atendida_por ?? null;
+  }
 }
 
 async function removerOcorrencia(idx: number) {
@@ -873,7 +930,9 @@ onMounted(async () => {
         <p class="text-xs text-slate-500 dark:text-slate-400">
           Registre o que <strong>não</strong> foi entregue ou foi devolvido por má qualidade. Não
           entra nas quantidades recebidas — serve para a SANE notificar o fornecedor e fica
-          consolidado na aba <strong>Notificações</strong>.
+          consolidado na aba <strong>Notificações</strong>. Depois de salvo, marque se a
+          <strong>reposição foi solicitada</strong> ao fornecedor por e-mail e se foi
+          <strong>atendida</strong> — vale mesmo depois de o recibo ter nota fiscal.
         </p>
 
         <div v-if="podeEditarDados" class="grid sm:grid-cols-12 gap-3 items-end">
@@ -923,7 +982,8 @@ onMounted(async () => {
           </div>
         </div>
 
-        <table v-if="ocorrencias.length" class="w-full text-sm">
+        <div v-if="ocorrencias.length" class="overflow-x-auto">
+        <table class="w-full text-sm">
           <thead class="text-xs text-slate-500 dark:text-slate-400 uppercase">
             <tr>
               <th class="text-left py-1">Item</th>
@@ -931,6 +991,8 @@ onMounted(async () => {
               <th class="text-left py-1 pl-3">Ocorrência</th>
               <th class="text-left py-1">Observação</th>
               <th class="text-left py-1">Situação</th>
+              <th class="text-center py-1 px-2 normal-case" title="A reposição foi solicitada ao fornecedor por e-mail?">Reposição<br />solicitada?</th>
+              <th class="text-center py-1 px-2 normal-case" title="O fornecedor atendeu à reposição solicitada?">Reposição<br />atendida?</th>
               <th class="py-1"></th>
             </tr>
           </thead>
@@ -948,6 +1010,32 @@ onMounted(async () => {
               </td>
               <td class="py-2 text-slate-600 dark:text-slate-300">{{ o.observacoes ?? "—" }}</td>
               <td class="py-2 capitalize text-slate-500 dark:text-slate-400">{{ o.situacao }}</td>
+              <td class="py-2 px-2 text-center">
+                <input
+                  v-if="o.id"
+                  type="checkbox"
+                  class="h-4 w-4 accent-cpii-600"
+                  :checked="o.reposicao_solicitada"
+                  :disabled="!podeAcompanharReposicao || o._salvandoRepo"
+                  :title="tituloReposicao(o.reposicao_solicitada_em, o.reposicao_solicitada_por)"
+                  :aria-label="`Reposição solicitada por e-mail: ${o._descricao}`"
+                  @change="marcarReposicao(idx, 'solicitada', ($event.target as HTMLInputElement).checked)"
+                />
+                <span v-else class="text-xs text-slate-400" title="Disponível depois de salvar o recibo">—</span>
+              </td>
+              <td class="py-2 px-2 text-center">
+                <input
+                  v-if="o.id"
+                  type="checkbox"
+                  class="h-4 w-4 accent-cpii-600"
+                  :checked="o.reposicao_atendida"
+                  :disabled="!podeAcompanharReposicao || o._salvandoRepo"
+                  :title="tituloReposicao(o.reposicao_atendida_em, o.reposicao_atendida_por)"
+                  :aria-label="`Reposição atendida: ${o._descricao}`"
+                  @change="marcarReposicao(idx, 'atendida', ($event.target as HTMLInputElement).checked)"
+                />
+                <span v-else class="text-xs text-slate-400" title="Disponível depois de salvar o recibo">—</span>
+              </td>
               <td class="py-2 text-right">
                 <button
                   v-if="podeEditarDados"
@@ -959,6 +1047,7 @@ onMounted(async () => {
             </tr>
           </tbody>
         </table>
+        </div>
         <p v-else class="text-sm text-slate-500 dark:text-slate-400">
           Nenhuma ocorrência registrada.
         </p>
