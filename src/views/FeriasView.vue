@@ -197,8 +197,10 @@ onMounted(load);
     <div>
       <h1 class="text-2xl font-semibold">Férias da equipe</h1>
       <p class="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-3xl">
-        Registre aqui o seu período de férias e quem responde pela SANE na sua ausência. O quadro é
-        informativo: todos da equipe veem, e só quem cadastrou altera ou exclui.
+        Registre aqui o seu período de férias e um contato que a SANE (Reitoria) possa procurar enquanto
+        você estiver fora, para resolver questões administrativas de rotina. O contato não é substituto
+        e não assume as suas atribuições. O quadro é informativo: todos da equipe veem, e só quem
+        cadastrou altera ou exclui.
       </p>
     </div>
 
@@ -217,7 +219,7 @@ onMounted(load);
           <span class="font-medium">{{ p.nome }}</span>
           <span class="text-slate-500 dark:text-slate-400"> · {{ nomeCampus(p.campus_id) }} · até {{ fmtDate(p.fim) }}</span>
           <div class="text-xs">
-            Contato:
+            Contato nas férias:
             <a :href="`mailto:${p.substituto_email}`" class="text-cpii-600 dark:text-cpii-300 hover:underline">
               {{ p.substituto_nome ? `${p.substituto_nome} <${p.substituto_email}>` : p.substituto_email }}
             </a>
@@ -300,7 +302,7 @@ onMounted(load);
           <ul v-else class="space-y-1">
             <li v-for="p in doDia" :key="p.id">
               <span class="inline-block h-2 w-2 rounded-full mr-1.5 align-middle" :class="corDe(p.user_id)"></span>
-              {{ p.nome }} ({{ nomeCampus(p.campus_id) }}) —
+              {{ p.nome }} ({{ nomeCampus(p.campus_id) }}) · contato nas férias:
               <a :href="`mailto:${p.substituto_email}`" class="text-cpii-600 dark:text-cpii-300 hover:underline">{{ p.substituto_email }}</a>
             </li>
           </ul>
@@ -331,7 +333,7 @@ onMounted(load);
                 <span class="text-slate-400">({{ diasCorridos(p.inicio, p.fim) }} dias)</span>
               </div>
               <div class="text-sm">
-                Responde na ausência:
+                Contato nas férias:
                 <a :href="`mailto:${p.substituto_email}`" class="text-cpii-600 dark:text-cpii-300 hover:underline break-all">
                   {{ p.substituto_nome ? `${p.substituto_nome} <${p.substituto_email}>` : p.substituto_email }}
                 </a>
@@ -381,10 +383,11 @@ onMounted(load);
           </span>
         </div>
         <div class="sm:col-span-2">
-          <label class="label" for="f-sub-email">E-mail de quem responde na sua ausência</label>
+          <label class="label" for="f-sub-email">E-mail de contato para a SANE durante as férias</label>
           <input
             id="f-sub-email"
             v-model="form.substituto_email"
+            aria-describedby="f-sub-ajuda"
             type="email"
             inputmode="email"
             autocomplete="off"
@@ -395,9 +398,15 @@ onMounted(load);
           />
         </div>
         <div class="sm:col-span-2">
-          <label class="label" for="f-sub-nome">Nome de quem responde (opcional)</label>
+          <label class="label" for="f-sub-nome">Nome do contato ou do setor (opcional)</label>
           <input id="f-sub-nome" v-model="form.substituto_nome" type="text" maxlength="160" class="input" />
         </div>
+        <p id="f-sub-ajuda" class="sm:col-span-2 lg:col-span-4 -mt-2 text-xs text-slate-500 dark:text-slate-400">
+          Indique um servidor, setor ou e-mail (da Direção, da Prefeitura do campus ou outro) que a SANE
+          (Reitoria) possa contatar para resolver questões administrativas de rotina durante as suas férias,
+          como confirmações de entrega, ajustes de planejamento e contato com fornecedores. Esta indicação
+          não designa substituto nem transfere atribuições da nutricionista.
+        </p>
         <div class="sm:col-span-2 lg:col-span-4">
           <label class="label" for="f-obs">Observações (opcional)</label>
           <textarea id="f-obs" v-model="form.observacoes" rows="2" maxlength="1000" class="input resize-y"></textarea>

@@ -2935,7 +2935,7 @@ create policy p_empenhos_delete on public.empenhos for delete to authenticated
 -- =====================================================================
 -- 38.1) Valor de cada recibo (lista de Recibos e PDF consolidado)
 -- 38.2) Acompanhamento de reposição nas ocorrências (base para PAR/PAAR)
--- 38.3) Férias das nutricionistas, com e-mail do substituto
+-- 38.3) Férias das nutricionistas, com e-mail de contato para a SANE
 --
 -- Idempotente: pode ser colado no SQL Editor de uma instalação em produção.
 
@@ -3121,9 +3121,11 @@ join public.itens i        on i.id = o.item_id;
 -- 38.3) Férias das nutricionistas
 -- ---------------------------------------------------------------------
 -- Quadro informativo para a SANE saber quando a nutricionista não estará
--- disponível e quem responde em seu lugar. Só quem cadastrou altera ou exclui
--- (admin também, para correções). LGPD: guarda o mínimo — nome, campus,
--- período e o contato do substituto.
+-- disponível e com quem tratar, nesse período, questões administrativas de
+-- rotina. O contato (colunas substituto_*, nome mantido para não exigir
+-- migração) não é substituto nem assume atribuições. Só quem cadastrou altera
+-- ou exclui (admin também, para correções). LGPD: guarda o mínimo — nome,
+-- campus, período e o contato indicado.
 create table if not exists public.ferias (
   id               bigserial primary key,
   user_id          uuid not null default auth.uid() references auth.users(id) on delete cascade,
