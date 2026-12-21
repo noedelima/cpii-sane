@@ -9,6 +9,9 @@ export interface PeriodoFerias {
   campus_id: number | null;
   inicio: string;
   fim: string;
+  // Contato que a SANE (Reitoria) procura durante as ferias, para questoes
+  // administrativas de rotina. Nao e substituto: o nome "substituto_*" ficou
+  // so nas colunas do banco, para nao exigir migracao.
   substituto_nome: string | null;
   substituto_email: string;
   observacoes: string | null;
@@ -84,7 +87,7 @@ export function validarFerias(
   if (!f.inicio || !f.fim) return "Informe o início e o fim das férias.";
   if (f.fim < f.inicio) return "O fim não pode ser antes do início.";
   if (diasCorridos(f.inicio, f.fim) > 121) return "Período muito longo: registre no máximo 120 dias por vez.";
-  if (!EMAIL.test(f.substituto_email.trim())) return "Informe um e-mail válido para quem responde na sua ausência.";
+  if (!EMAIL.test(f.substituto_email.trim())) return "Informe um e-mail de contato válido para a SANE durante as férias.";
   const choque = outros.find((o) => o.id !== idAtual && o.inicio <= f.fim && f.inicio <= o.fim);
   if (choque) return "Este período se sobrepõe a outro que você já cadastrou.";
   return null;
